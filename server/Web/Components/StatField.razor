@@ -1,0 +1,44 @@
+<div class="ml-field">
+    <div class="d-flex align-center">
+        <MudText Typo="Typo.body2" Style="font-weight: 600;">@Label</MudText>
+        @if (Vanilla.HasValue)
+        {
+            <span class="ml-vanilla ml-2">vanilla @Fmt.Num(Vanilla.Value, Decimals)@Suffix</span>
+        }
+        <MudSpacer/>
+        @if (Vanilla.HasValue && Fmt.Differs(Value, Vanilla.Value))
+        {
+            <MudTooltip Text="Back to vanilla">
+                <MudIconButton Icon="@Icons.Material.Filled.Undo" Size="Size.Small" Color="Color.Warning"
+                               OnClick="() => Set(Vanilla.Value)"/>
+            </MudTooltip>
+        }
+    </div>
+    <div class="d-flex align-center" style="gap: 16px;">
+        <MudSlider T="double" Value="Value" ValueChanged="Set" Min="Min" Max="Max" Step="Step" Color="Color.Primary" Class="flex-grow-1"/>
+        <MudNumericField T="double" Value="Value" ValueChanged="Set" Min="Min" Max="MaxInput" Step="Step" Variant="Variant.Outlined"
+                         Margin="Margin.Dense" Style="width: 140px;" Adornment="Adornment.End" AdornmentText="@Suffix.Trim()" HideSpinButtons="true"/>
+    </div>
+    @if (!string.IsNullOrEmpty(Help))
+    {
+        <MudText Typo="Typo.caption" Class="ml-faint">@Help</MudText>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public double Value { get; set; }
+    [Parameter] public EventCallback<double> ValueChanged { get; set; }
+    [Parameter] public double Min { get; set; }
+    [Parameter] public double Max { get; set; } = 100;
+    [Parameter] public double Step { get; set; } = 1;
+    [Parameter] public string Suffix { get; set; } = "";
+    [Parameter] public double? Vanilla { get; set; }
+    [Parameter] public int Decimals { get; set; } = 2;
+    [Parameter] public string? Help { get; set; }
+
+    // The slider is a convenience range, typing can go further.
+    private double MaxInput => Max * 20;
+
+    private Task Set(double v) => ValueChanged.InvokeAsync(Math.Round(v, 3));
+}

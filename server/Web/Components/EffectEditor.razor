@@ -1,0 +1,291 @@
+@using System.Net
+@using System.Text.RegularExpressions
+@inject MedLabService Svc
+@inject ISnackbar Snackbar
+
+@if (_draft != null)
+{
+    <div class="d-flex flex-column" style="height: 100%; min-height: 0;">
+
+        <div class="pa-4 d-flex align-center" style="gap: 14px; border-bottom: 1px solid #232B33;">
+            <img src="@IconSet.DataUri(_draft.Icon)" style="width: 48px; height: 44px; image-rendering: pixelated;" alt=""/>
+            <div style="flex: 1; min-width: 0;">
+                <MudText Typo="Typo.h6" Style="line-height: 1.15;">@(string.IsNullOrWhiteSpace(_draft.Name) ? $"Custom effect {_draft.Slot}" : _draft.Name)</MudText>
+                <div class="d-flex align-center flex-wrap mt-1" style="gap: 8px;">
+                    <span class="ml-pill" style="--c: #B28CFF;">Slot @_draft.Slot</span>
+                    @if (_draft.Enabled) { <span class="ml-pill" style="--c: #4CC38A;">On</span> } else { <span class="ml-pill" style="--c: #93A0AC;">Off</span> }
+                    @if (_changed) { <span class="ml-pill" style="--c: #F5A524;">Unapplied edits</span> }
+                </div>
+            </div>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => OnClose.InvokeAsync()"/>
+        </div>
+
+        <div style="flex: 1; overflow-y: auto; min-height: 0;" class="pa-4">
+
+            <MudSwitch T="bool" Value="_draft.Enabled" ValueChanged="v => Set(() => _draft.Enabled = v)" Color="Color.Primary" Label="Effect is on"/>
+            <MudText Typo="Typo.caption" Class="ml-faint d-block mb-4">
+                Needs Effects Manager Framework in the game client. Turn it on, then hand it out from a med's Custom effects tab.
+            </MudText>
+
+            <MudText Typo="Typo.overline" Class="ml-faint">What the health panel shows</MudText>
+            <div class="ml-tip mt-1 mb-4">
+                <div class="ml-tip-title">
+                    <img src="@IconSet.DataUri(_draft.Icon)" alt=""/>
+                    <span style="color: @SafeColor(_draft.Color);">@(string.IsNullOrWhiteSpace(_draft.Name) ? "Unnamed" : _draft.Name) <span class="ml-faint" style="font-weight: 400;">(@Fmt.Seconds(_draft.Duration))</span></span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_draft.Description))
+                {
+                    <div class="mt-2" style="font-size: .82rem; line-height: 1.35;">@((MarkupString)Rich(_draft.Description))</div>
+                }
+                @if (Summary().Count > 0)
+                {
+                    <div class="mt-2" style="font-size: .78rem;">
+                        @foreach (var line in Summary())
+                        {
+                            <div style="color: @line.Color;">@line.Text</div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <MudTextField T="string" Value="_draft.Name" ValueChanged="v => Set(() => _draft.Name = v)" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" MaxLength="40"/>
+            <MudTextField T="string" Value="_draft.Description" ValueChanged="v => Set(() => _draft.Description = v)" Label="Description" Variant="Variant.Outlined" Lines="3"
+                          HelperText="Optional. Use \n for a new line and tags like <color=#FFD166>text</color>, <b> and <i>." Class="mb-4"/>
+
+            <MudText Typo="Typo.overline" Class="ml-faint">Icon</MudText>
+            <div class="ml-iconpick mb-4 mt-1">
+                @foreach (var n in IconSet.Names)
+                {
+                    var name = n;
+                    <button type="button" class="@(_draft.Icon == name ? "sel" : "")" title="@name" @onclick="() => Set(() => _draft.Icon = name)">
+                        <img src="@IconSet.DataUri(name)" alt="@name"/>
+                    </button>
+                }
+            </div>
+
+            <MudText Typo="Typo.overline" Class="ml-faint">Name colour</MudText>
+            <div class="d-flex align-center flex-wrap mt-1 mb-4" style="gap: 12px;">
+                <div class="ml-swatches">
+                    @foreach (var c in Swatches)
+                    {
+                        var col = c;
+                        <button type="button" class="@(string.Equals(_draft.Color, col, StringComparison.OrdinalIgnoreCase) ? "sel" : "")" style="background: @col;" title="@col"
+                                @onclick="() => Set(() => _draft.Color = col)"></button>
+                    }
+                </div>
+                <MudTextField T="string" Value="_draft.Color" ValueChanged="v => Set(() => _draft.Color = v)" Label="Hex" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px;" MaxLength="9"/>
+            </div>
+
+            <MudDivider Class="my-3"/>
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Timing</MudText>
+            <MudGrid Spacing="2">
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="double" Value="_draft.Duration" ValueChanged="v => Set(() => _draft.Duration = Math.Max(0, v))" Label="Lasts (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="double" Value="_draft.Delay" ValueChanged="v => Set(() => _draft.Delay = Math.Max(0, v))" Label="Starts after (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="double" Value="_draft.Residue" ValueChanged="v => Set(() => _draft.Residue = Math.Max(0, v))" Label="Fade out (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                </MudItem>
+                <MudItem xs="6" sm="3">
+                    <MudNumericField T="double" Value="_draft.Strength" ValueChanged="v => Set(() => _draft.Strength = Math.Max(0.1, v))" Label="Strength x" Min="0.1" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                     HelperText="Scales the rates"/>
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider Class="my-4"/>
+            <MudText Typo="Typo.subtitle2">Health, energy, hydration over time</MudText>
+            <MudText Typo="Typo.caption" Class="ml-faint d-block mb-2">Applied every frame while the effect runs. Health lands on one random limb per tick, like a Propital.</MudText>
+            <MudRadioGroup T="string" Value="_draft.Kind" ValueChanged="v => Set(() => _draft.Kind = v)">
+                <MudRadio T="string" Value="@("regen")" Color="Color.Success">Regeneration</MudRadio>
+                <MudRadio T="string" Value="@("loss")" Color="Color.Error">Health loss</MudRadio>
+            </MudRadioGroup>
+            <MudGrid Spacing="2" Class="mt-1">
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="double" Value="_draft.Health" ValueChanged="v => Set(() => _draft.Health = v)" Label="@(_draft.Kind == "loss" ? "Damage per second" : "Heal per second")" Min="0" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="double" Value="_draft.Energy" ValueChanged="v => Set(() => _draft.Energy = v)" Label="Energy drain per second" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                     HelperText="Negative gives energy"/>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="double" Value="_draft.Hydration" ValueChanged="v => Set(() => _draft.Hydration = v)" Label="Hydration drain per second" Step="0.1" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                     HelperText="Negative gives hydration"/>
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider Class="my-4"/>
+            <div class="d-flex align-center">
+                <MudText Typo="Typo.subtitle2">Skill levels while it runs</MudText>
+                <MudSpacer/>
+                <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" OnClick="AddSkill">Add skill</MudButton>
+            </div>
+            <MudText Typo="Typo.caption" Class="ml-faint d-block mb-2">Stacks with stimulators. Negative levels are a debuff.</MudText>
+            @foreach (var kv in _draft.Skills.ToList())
+            {
+                var skill = kv.Key;
+                <div class="ml-row d-flex align-center" style="gap: 12px; --c: #7C8CFF;">
+                    <MudSelect T="string" Value="skill" ValueChanged="v => RenameSkill(skill, v)" Label="Skill" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        @foreach (var s in Names.Skills.Where(s => s == skill || !_draft.Skills.ContainsKey(s))) { <MudSelectItem T="string" Value="@s">@Names.Skill(s)</MudSelectItem> }
+                    </MudSelect>
+                    <MudNumericField T="int" Value="_draft.Skills[skill]" ValueChanged="v => Set(() => _draft.Skills[skill] = v)" Label="Levels" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 130px;" HideSpinButtons="true"/>
+                    <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="() => Set(() => _draft.Skills.Remove(skill))"/>
+                </div>
+            }
+
+            <MudDivider Class="my-4"/>
+            <MudText Typo="Typo.subtitle2">Announce on the HUD</MudText>
+            <MudGrid Spacing="2" Class="mt-0">
+                <MudItem xs="12" sm="6">
+                    <MudSelect T="string" Value="_draft.Severity" ValueChanged="v => Set(() => _draft.Severity = v)" Label="Alert" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelectItem T="string" Value="@("none")">None</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("mild")">Mild (yellow beam)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("critical")">Critical (red beam, icon jumps)</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6" Class="d-flex align-center">
+                    @if (_draft.Severity == "critical")
+                    {
+                        <MudSwitch T="bool" Value="_draft.Loop" ValueChanged="v => Set(() => _draft.Loop = v)" Color="Color.Primary" Label="Repeat while active"/>
+                    }
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider Class="my-4"/>
+            <MudText Typo="Typo.subtitle2">Ends early when</MudText>
+            <div class="d-flex flex-wrap mt-1" style="gap: 6px;">
+                @foreach (var inv in Names.Invalidators)
+                {
+                    var key = inv.Key;
+                    var on = _draft.InvalidatedBy.Contains(key);
+                    <MudChip T="string" Size="Size.Small" Color="@(on ? Color.Primary : Color.Default)" Variant="@(on ? Variant.Filled : Variant.Outlined)"
+                             OnClick="() => Toggle(key)">@inv.Label</MudChip>
+                }
+            </div>
+
+            @{ var users = Svc.CustomEffectUserNames(_draft.Slot).ToList(); }
+            <MudDivider Class="my-4"/>
+            <MudText Typo="Typo.subtitle2">Handed out by</MudText>
+            @if (users.Count == 0)
+            {
+                <MudText Typo="Typo.caption" Class="ml-faint">Nothing yet. Open a med and add this effect on its Custom effects tab.</MudText>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap mt-1" style="gap: 6px;">
+                    @foreach (var u in users) { <span class="ml-pill" style="--c: #B28CFF;">@u</span> }
+                </div>
+            }
+        </div>
+
+        <div class="pa-3 d-flex align-center" style="gap: 8px; border-top: 1px solid #232B33; background: #11161A;">
+            <MudButton Variant="Variant.Text" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Undo" OnClick="Clear">Clear slot</MudButton>
+            <MudSpacer/>
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="() => OnClose.InvokeAsync()">Close</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="!_changed" OnClick="Apply">Apply</MudButton>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EffectSlot Slot { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private static readonly string[] Swatches =
+    [
+        "#FFFFFF", "#FF5555", "#FF8A65", "#FFD166", "#C5E063", "#4CC38A", "#2EC4B6", "#5B9DFF", "#7C8CFF", "#B28CFF", "#FF7ACB",
+    ];
+
+    private int _loadedSlot = -1;
+    private EffectSlot? _draft;
+    private bool _changed;
+
+    protected override void OnParametersSet()
+    {
+        if (_loadedSlot == Slot.Slot && _draft != null) return;
+        _loadedSlot = Slot.Slot;
+        _draft = Slot.Clone();
+        _changed = false;
+    }
+
+    private void Set(Action change)
+    {
+        change();
+        _changed = true;
+    }
+
+    private void AddSkill()
+    {
+        var free = Names.Skills.FirstOrDefault(s => !_draft!.Skills.ContainsKey(s));
+        if (free != null) Set(() => _draft!.Skills[free] = 5);
+    }
+
+    private void RenameSkill(string from, string to) => Set(() =>
+    {
+        if (from == to || _draft!.Skills.ContainsKey(to)) return;
+        var levels = _draft.Skills[from];
+        _draft.Skills.Remove(from);
+        _draft.Skills[to] = levels;
+    });
+
+    private void Toggle(string key) => Set(() =>
+    {
+        if (!_draft!.InvalidatedBy.Remove(key)) _draft.InvalidatedBy.Add(key);
+    });
+
+    private static string SafeColor(string hex) => Regex.IsMatch(hex ?? "", "^#[0-9A-Fa-f]{6,8}$") ? hex! : "#FFFFFF";
+
+    private static string Rich(string text)
+    {
+        var s = WebUtility.HtmlEncode(text.Replace("\\n", "\n"));
+        s = Regex.Replace(s, @"&lt;color=(#[0-9A-Fa-f]{3,8})&gt;", "<span style=\"color:$1\">");
+        s = s.Replace("&lt;/color&gt;", "</span>").Replace("&lt;b&gt;", "<b>").Replace("&lt;/b&gt;", "</b>")
+            .Replace("&lt;i&gt;", "<i>").Replace("&lt;/i&gt;", "</i>");
+        return s.Replace("\n", "<br/>");
+    }
+
+    private List<(string Text, string Color)> Summary()
+    {
+        var lines = new List<(string, string)>();
+        var d = _draft!;
+        var loss = d.Kind == "loss";
+        if (d.Health > 0) lines.Add(($"Health {(loss ? "-" : "+")}{Fmt.Num(d.Health)}/s", loss ? "#F76B6F" : "#7CD6A0"));
+        if (Math.Abs(d.Energy) > 0.0001) lines.Add(($"Energy {(d.Energy > 0 ? "-" : "+")}{Fmt.Num(Math.Abs(d.Energy))}/s", d.Energy > 0 ? "#F76B6F" : "#7CD6A0"));
+        if (Math.Abs(d.Hydration) > 0.0001) lines.Add(($"Hydration {(d.Hydration > 0 ? "-" : "+")}{Fmt.Num(Math.Abs(d.Hydration))}/s", d.Hydration > 0 ? "#F76B6F" : "#7CD6A0"));
+        foreach (var (skill, levels) in d.Skills.Where(kv => kv.Value != 0))
+            lines.Add(($"{Names.Skill(skill)} {(levels > 0 ? "+" : "")}{levels}", levels > 0 ? "#7CD6A0" : "#F76B6F"));
+        return lines;
+    }
+
+    private async Task Apply()
+    {
+        if (_draft == null) return;
+        var index = Svc.Config.Effects.FindIndex(e => e.Slot == _draft.Slot);
+        if (index < 0) return;
+
+        _draft.Name = _draft.Name?.Trim() ?? "";
+        if (!Regex.IsMatch(_draft.Color ?? "", "^#[0-9A-Fa-f]{6,8}$")) _draft.Color = "#FFFFFF";
+        Svc.Config.Effects[index] = _draft.Clone();
+        Slot = Svc.Config.Effects[index];
+        if (!_draft.Enabled && Svc.CustomEffectUsers(_draft.Slot) > 0)
+            Snackbar.Add("This effect is off, so the meds that hand it out will skip it.", Severity.Warning);
+
+        _changed = false;
+        await OnChanged.InvokeAsync();
+        Snackbar.Add("Applied. Save to keep it.", Severity.Normal);
+    }
+
+    private async Task Clear()
+    {
+        var index = Svc.Config.Effects.FindIndex(e => e.Slot == _draft!.Slot);
+        if (index < 0) return;
+        Svc.RemoveGrantsFor(_draft!.Slot);
+        Svc.Config.Effects[index] = EffectSlot.Blank(_draft.Slot);
+        Slot = Svc.Config.Effects[index];
+        _draft = Slot.Clone();
+        _changed = false;
+        await OnChanged.InvokeAsync();
+    }
+}

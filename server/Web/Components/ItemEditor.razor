@@ -1,0 +1,501 @@
+@inject MedLabService Svc
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@if (_draft != null)
+{
+    <div class="d-flex flex-column" style="height: 100%; min-height: 0;">
+
+        <div class="pa-4 d-flex align-center" style="gap: 14px; border-bottom: 1px solid #232B33; --accent: @Accent;">
+            <div class="ml-thumb" style="width: 64px; height: 64px;">
+                <img src="@IconSet.ItemImage(ImageId)" alt="" onerror="this.style.display='none'"/>
+                @if (Item.IsCustom) { <span class="ml-plus">+</span> }
+            </div>
+            <div style="min-width: 0; flex: 1;">
+                <MudText Typo="Typo.h6" Style="line-height: 1.15;">@(_custom != null ? _name : Item.Name)</MudText>
+                <div class="d-flex align-center flex-wrap mt-1" style="gap: 8px;">
+                    <span class="ml-pill" style="--c: @Accent;">@Kinds.Info(Item.Kind).Title</span>
+                    @if (_custom != null) { <span class="ml-pill" style="--c: #7C8CFF;">Custom</span> }
+                    @if (_changed) { <span class="ml-pill" style="--c: #F5A524;">Unapplied edits</span> }
+                    else if (_custom == null && Svc.IsEdited(Item.Id)) { <span class="ml-pill" style="--c: #F5A524;">Edited</span> }
+                    <span class="ml-mono">@Item.Id</span>
+                </div>
+            </div>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="() => OnClose.InvokeAsync()"/>
+        </div>
+
+        <div style="flex: 1; overflow-y: auto; min-height: 0;">
+            <MudTabs Elevation="0" Rounded="false" Style="@($"--accent: {Accent};")">
+
+                <MudTabPanel Text="Stats" Icon="@Icons.Material.Filled.Tune">
+                    @if (Item.Pending)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense Variant="Variant.Outlined" Class="mb-3">
+                            This med is registered when the server starts. Save, then restart the server to find it in game.
+                        </MudAlert>
+                    }
+
+                    <StatField Label="Use time" Value="_draft.UseTime" ValueChanged="v => Set(() => _draft.UseTime = v)"
+                               Min="0" Max="60" Step="0.5" Suffix=" s" Vanilla="_vanilla.UseTime" Decimals="1"
+                               Help="How long it takes to use. Interrupting it early can still spend a use."/>
+
+                    @if (Item.Kind == MedKind.Medkit)
+                    {
+                        <StatField Label="HP pool" Value="_draft.Capacity" ValueChanged="v => Set(() => _draft.Capacity = (int)Math.Round(v))"
+                                   Min="0" Max="3000" Step="5" Suffix=" HP" Vanilla="_vanilla.Capacity" Decimals="0"
+                                   Help="Total HP the kit holds. Healing and curing both draw from it."/>
+                        <StatField Label="Heal speed" Value="_draft.HealRate" ValueChanged="v => Set(() => _draft.HealRate = v)"
+                                   Min="0" Max="400" Step="1" Suffix=" HP/s" Vanilla="_vanilla.HealRate" Decimals="1"
+                                   Help="HP restored per second while it is being used. 0 means it only cures."/>
+                    }
+                    else
+                    {
+                        <StatField Label="Uses" Value="_draft.Capacity" ValueChanged="v => Set(() => _draft.Capacity = (int)Math.Round(v))"
+                                   Min="0" Max="100" Step="1" Suffix="" Vanilla="_vanilla.Capacity" Decimals="0"
+                                   Help="How many times it can be used before it is gone. 0 is a single use."/>
+                    }
+
+                    <StatField Label="Weight" Value="_draft.Weight" ValueChanged="v => Set(() => _draft.Weight = v)"
+                               Min="0" Max="5" Step="0.005" Suffix=" kg" Vanilla="_vanilla.Weight" Decimals="3"/>
+                    <StatField Label="Base value" Value="_draft.Price" ValueChanged="v => Set(() => _draft.Price = Math.Round(v))"
+                               Min="0" Max="500000" Step="100" Suffix=" ₽" Vanilla="_vanilla.Price" Decimals="0"
+                               Help="Handbook price. Drives flea prices and what traders pay you."/>
+
+                    <MudDivider Class="my-4"/>
+                    <div class="d-flex align-center">
+                        <MudText Typo="Typo.subtitle2">Hunger and thirst on use</MudText>
+                        <MudSpacer/>
+                        @if (_draft.Gains.Count < Names.GainFactors.Length)
+                        {
+                            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddGain">Add</MudButton>
+                        }
+                    </div>
+                    <MudText Typo="Typo.caption" Class="ml-faint d-block mb-2">Positive restores, negative drains. Pills and painkillers usually drain a little.</MudText>
+                    @foreach (var g in _draft.Gains.ToList())
+                    {
+                        var gain = g;
+                        <div class="ml-row d-flex align-center" style="gap: 12px; --c: @GainColor(gain.Factor);">
+                            <MudSelect T="string" Value="gain.Factor" ValueChanged="v => Set(() => gain.Factor = v)" Label="Stat" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 160px;">
+                                @foreach (var f in Names.GainFactors) { <MudSelectItem T="string" Value="@f">@f</MudSelectItem> }
+                            </MudSelect>
+                            <MudNumericField T="double" Value="gain.Value" ValueChanged="v => Set(() => gain.Value = v)" Label="Amount" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="() => Set(() => _draft.Gains.Remove(gain))"/>
+                        </div>
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="Cures" Icon="@Icons.Material.Filled.Healing" BadgeData="@(_draft.Cures.Count == 0 ? null : (object)_draft.Cures.Count)" BadgeColor="Color.Primary">
+                    <div class="d-flex align-center mb-2">
+                        <MudText Typo="Typo.caption" Class="ml-faint" Style="flex: 1;">
+                            What it fixes when used.@(Item.Kind == MedKind.Medkit ? " Cost is taken from the HP pool for each fix, and a kit with less left than the cost cannot fix that." : "")
+                        </MudText>
+                        @if (_draft.Cures.Count < Names.CureEffects.Length)
+                        {
+                            <MudMenu Label="Add cure" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
+                                @foreach (var e in Names.CureEffects.Where(x => _draft.Cures.All(c => c.Effect != x)))
+                                {
+                                    var effect = e;
+                                    <MudMenuItem OnClick="() => AddCure(effect)">@Names.Cure(effect)</MudMenuItem>
+                                }
+                            </MudMenu>
+                        }
+                    </div>
+
+                    @if (_draft.Cures.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Normal" Dense Variant="Variant.Outlined">Cures nothing. Add what it should fix.</MudAlert>
+                    }
+
+                    @foreach (var cr in _draft.Cures.ToList())
+                    {
+                        var cure = cr;
+                        var van = _vanilla.Cures.FirstOrDefault(x => x.Effect == cure.Effect);
+                        <div class="ml-row" style="--c: @Names.CureColor(cure.Effect);">
+                            <div class="d-flex align-center mb-2">
+                                <span class="ml-pill" style="--c: @Names.CureColor(cure.Effect);">@Names.Cure(cure.Effect)</span>
+                                <MudSpacer/>
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="() => Set(() => _draft.Cures.Remove(cure))"/>
+                            </div>
+                            <MudGrid Spacing="2">
+                                @if (Item.Kind == MedKind.Medkit)
+                                {
+                                    <MudItem xs="12" sm="6">
+                                        <MudNumericField T="double" Value="cure.Cost" ValueChanged="v => Set(() => cure.Cost = v)" Label="Cost (HP from pool)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         HelperText="@(van != null ? $"vanilla {Fmt.Num(van.Cost, 0)}" : "not in vanilla")" HideSpinButtons="true"/>
+                                    </MudItem>
+                                }
+                                @if (cure.Effect == "Pain")
+                                {
+                                    <MudItem xs="12" sm="6">
+                                        <MudNumericField T="double" Value="cure.Duration" ValueChanged="v => Set(() => cure.Duration = v)" Label="Relief lasts (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         HelperText="@(van != null ? $"vanilla {Fmt.Num(van.Duration, 0)}s" : "not in vanilla")" HideSpinButtons="true"/>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="6">
+                                        <MudNumericField T="double" Value="cure.FadeOut" ValueChanged="v => Set(() => cure.FadeOut = v)" Label="Fade out (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         HelperText="Pain creeps back over this time" HideSpinButtons="true"/>
+                                    </MudItem>
+                                }
+                                @if (cure.Effect == "DestroyedPart")
+                                {
+                                    <MudItem xs="12" sm="6">
+                                        <MudNumericField T="double" Value="cure.PenaltyMin" ValueChanged="v => Set(() => cure.PenaltyMin = v)" Label="Max HP lost, low (%)" Min="0" Max="100" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         HelperText="@(van != null ? $"vanilla {Fmt.Num(van.PenaltyMin, 0)}%" : "")" HideSpinButtons="true"/>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="6">
+                                        <MudNumericField T="double" Value="cure.PenaltyMax" ValueChanged="v => Set(() => cure.PenaltyMax = v)" Label="Max HP lost, high (%)" Min="0" Max="100" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                         HelperText="@(van != null ? $"vanilla {Fmt.Num(van.PenaltyMax, 0)}%" : "")" HideSpinButtons="true"/>
+                                    </MudItem>
+                                }
+                                @if (Item.Kind != MedKind.Medkit && cure.Effect != "Pain" && cure.Effect != "DestroyedPart")
+                                {
+                                    <MudItem xs="12">
+                                        <MudText Typo="Typo.caption" Class="ml-faint">Fixed in one go. There is nothing else to tune for this one.</MudText>
+                                    </MudItem>
+                                }
+                            </MudGrid>
+                        </div>
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="Buffs" Icon="@Icons.Material.Filled.Vaccines" BadgeData="@(_draft.Buffs.Count == 0 ? null : (object)_draft.Buffs.Count)" BadgeColor="Color.Primary">
+                    <div class="d-flex align-center mb-2" style="gap: 6px; flex-wrap: wrap;">
+                        <MudText Typo="Typo.caption" Class="ml-faint" Style="flex: 1; min-width: 200px;">
+                            Timed effects, like a stimulator. Starts after is the wait once it is used, lasts is how long it then runs.
+                        </MudText>
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" OnClick="AddBuff">Add buff</MudButton>
+                    </div>
+
+                    @if (_draft.Buffs.Count > 0)
+                    {
+                        <div class="d-flex align-center flex-wrap mb-3" style="gap: 6px;">
+                            <span class="ml-faint" style="font-size: .78rem;">All timings</span>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="() => ScaleTiming(0.5)">-50%</MudChip>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="() => ScaleTiming(1.5)">+50%</MudChip>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="() => ScaleTiming(2)">x2</MudChip>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" OnClick="() => ScaleTiming(3)">x3</MudChip>
+                            @if (_vanilla.Buffs.Count > 0)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" OnClick="RestoreBuffs">Vanilla buffs</MudChip>
+                            }
+                        </div>
+                    }
+
+                    @if (_draft.Buffs.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Normal" Dense Variant="Variant.Outlined">No buffs. Add one to turn this into a stimulator.</MudAlert>
+                    }
+
+                    @foreach (var bf in _draft.Buffs.ToList())
+                    {
+                        var buff = bf;
+                        <div class="ml-row" style="--c: @BuffColor(buff);">
+                            <div class="d-flex align-center mb-2" style="gap: 8px;">
+                                <MudSelect T="string" Value="buff.Type" ValueChanged="v => Set(() => buff.Type = v)" Label="Effect" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    @foreach (var t in Names.BuffTypes) { <MudSelectItem T="string" Value="@t">@Names.Buff(t)</MudSelectItem> }
+                                </MudSelect>
+                                @if (buff.Type == "SkillRate")
+                                {
+                                    <MudSelect T="string" Value="buff.Skill" ValueChanged="v => Set(() => buff.Skill = v)" Label="Skill" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                        @foreach (var s in Names.Skills) { <MudSelectItem T="string" Value="@s">@Names.Skill(s)</MudSelectItem> }
+                                    </MudSelect>
+                                }
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="() => Set(() => _draft.Buffs.Remove(buff))"/>
+                            </div>
+                            <MudGrid Spacing="2">
+                                @if (Names.BuffUsesValue(buff.Type))
+                                {
+                                    <MudItem xs="6" sm="3">
+                                        <MudNumericField T="double" Value="buff.Value" ValueChanged="v => Set(() => buff.Value = v)" Label="@ValueLabel(buff)" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                                    </MudItem>
+                                }
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="double" Value="buff.Duration" ValueChanged="v => Set(() => buff.Duration = v)" Label="Lasts (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="double" Value="buff.Delay" ValueChanged="v => Set(() => buff.Delay = v)" Label="Starts after (s)" Min="0" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="double" Value="Math.Round(buff.Chance * 100)" ValueChanged="v => Set(() => buff.Chance = Math.Clamp(v, 0, 100) / 100)" Label="Chance (%)" Min="0" Max="100" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                                </MudItem>
+                            </MudGrid>
+                            <MudText Typo="Typo.caption" Class="ml-faint d-block mt-1">@BuffSummary(buff)</MudText>
+                        </div>
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="Custom effects" Icon="@Icons.Material.Filled.AutoAwesome" BadgeData="@(_draft.Grants.Count == 0 ? null : (object)_draft.Grants.Count)" BadgeColor="Color.Primary">
+                    <MudAlert Severity="Severity.Info" Dense Variant="Variant.Outlined" Class="mb-3">
+                        Uses the effects built in the Custom effects section. Needs Effects Manager Framework in the game client.
+                    </MudAlert>
+
+                    @{ var live = Svc.Config.Effects.Where(e => e.Enabled).ToList(); }
+                    <div class="d-flex align-center mb-2">
+                        <MudText Typo="Typo.caption" Class="ml-faint" Style="flex: 1;">Handed to the player after it is used.</MudText>
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" Disabled="live.Count == 0" OnClick="AddGrant">Add effect</MudButton>
+                    </div>
+
+                    @if (live.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Outlined">No custom effect is switched on yet. Turn one on in the Custom effects section first.</MudAlert>
+                    }
+
+                    @foreach (var gr in _draft.Grants.ToList())
+                    {
+                        var grant = gr;
+                        var slot = Svc.Config.Effects.FirstOrDefault(e => e.Slot == grant.Slot);
+                        <div class="ml-row d-flex align-center" style="gap: 12px; --c: #B28CFF;">
+                            @if (slot != null)
+                            {
+                                <img src="@IconSet.DataUri(slot.Icon)" style="width: 36px; height: 33px; image-rendering: pixelated;" alt=""/>
+                            }
+                            <MudSelect T="int" Value="grant.Slot" ValueChanged="v => Set(() => grant.Slot = v)" Label="Effect" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                @foreach (var e in Svc.Config.Effects.Where(e => e.Enabled || e.Slot == grant.Slot))
+                                {
+                                    <MudSelectItem T="int" Value="@e.Slot">@e.Name@(e.Enabled ? "" : " (off)")</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudNumericField T="double" Value="grant.Chance" ValueChanged="v => Set(() => grant.Chance = Math.Clamp(v, 0, 100))" Label="Chance (%)" Min="0" Max="100" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 140px;" HideSpinButtons="true"/>
+                            <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="() => Set(() => _draft.Grants.Remove(grant))"/>
+                        </div>
+                    }
+                </MudTabPanel>
+
+                @if (_custom != null)
+                {
+                    <MudTabPanel Text="Identity & shop" Icon="@Icons.Material.Filled.Storefront">
+                        <MudTextField T="string" Value="_name" ValueChanged="v => Set(() => _name = v)" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"/>
+                        <MudTextField T="string" Value="_short" ValueChanged="v => Set(() => _short = v)" Label="Short name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"
+                                      HelperText="Shown on the item icon in the grid"/>
+                        <MudTextField T="string" Value="_desc" ValueChanged="v => Set(() => _desc = v)" Label="Description" Variant="Variant.Outlined" Lines="3" Class="mb-4"/>
+                        <MudText Typo="Typo.caption" Class="ml-faint d-block mb-4">Looks and sounds like <b>@(Svc.Find(_custom.CloneOf)?.Name ?? _custom.CloneOf)</b>. A custom med keeps the model of the item it was copied from.</MudText>
+
+                        <MudDivider Class="mb-4"/>
+                        <MudSwitch T="bool" Value="_shop!.Enabled" ValueChanged="v => Set(() => _shop!.Enabled = v)" Color="Color.Primary" Label="Sell at a trader" Disabled="_custom.Retired"/>
+                        @if (_shop!.Enabled)
+                        {
+                            <MudGrid Spacing="2" Class="mt-1">
+                                <MudItem xs="12" sm="5">
+                                    <MudSelect T="string" Value="_shop.Trader" ValueChanged="v => Set(() => _shop.Trader = v)" Label="Trader" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                        @foreach (var t in TraderIds.All) { <MudSelectItem T="string" Value="@t.Id">@t.Name</MudSelectItem> }
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem xs="6" sm="3">
+                                    <MudNumericField T="int" Value="_shop.Level" ValueChanged="v => Set(() => _shop.Level = v)" Label="Loyalty level" Min="1" Max="4" Variant="Variant.Outlined" Margin="Margin.Dense"/>
+                                </MudItem>
+                                <MudItem xs="6" sm="4">
+                                    <MudNumericField T="double" Value="_shop.Price" ValueChanged="v => Set(() => _shop.Price = Math.Round(v))" Label="Price (roubles)" Min="1" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"/>
+                                </MudItem>
+                            </MudGrid>
+                        }
+                        <MudSwitch T="bool" Value="_shop!.Flea" ValueChanged="v => Set(() => _shop!.Flea = v)" Color="Color.Primary" Label="Allow on the flea market" Disabled="_custom.Retired"/>
+                    </MudTabPanel>
+                }
+            </MudTabs>
+        </div>
+
+        <div class="pa-3 d-flex align-center" style="gap: 8px; border-top: 1px solid #232B33; background: #11161A;">
+            @if (_custom != null)
+            {
+                <MudMenu Label="More" EndIcon="@Icons.Material.Filled.ArrowDropDown" Size="Size.Small" Variant="Variant.Text" Color="Color.Default">
+                    <MudMenuItem OnClick="ToggleRetired">@(_custom.Retired ? "Bring it back" : "Retire (stop selling)")</MudMenuItem>
+                    <MudMenuItem OnClick="DeleteCustom">Delete permanently...</MudMenuItem>
+                </MudMenu>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Undo" OnClick="ResetItem"
+                           Disabled="!Svc.IsEdited(Item.Id) && !_changed">Back to vanilla</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CloneItem">Make a custom copy</MudButton>
+            }
+            <MudSpacer/>
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="() => OnClose.InvokeAsync()">Close</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Check" Disabled="!_changed" OnClick="Apply">Apply</MudButton>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CatalogItem Item { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback<CatalogItem> OnCloned { get; set; }
+
+    private string? _loadedId;
+    private ItemSpec? _draft;
+    private ItemSpec _vanilla = new();
+    private CustomMed? _custom;
+    private ShopSpec? _shop;
+    private string _name = "", _short = "", _desc = "";
+    private bool _changed;
+
+    private string Accent => Kinds.Info(Item.Kind).Color;
+    private string ImageId => Item.IsCustom ? Item.CloneOf ?? Item.Id : Item.Id;
+
+    protected override void OnParametersSet()
+    {
+        if (_loadedId == Item.Id && _draft != null) return;
+        _loadedId = Item.Id;
+        _custom = Item.IsCustom ? Svc.FindCustom(Item.Id) : null;
+        _draft = Svc.Resolve(Item);
+        _vanilla = Item.Base;
+        _name = _custom?.Name ?? "";
+        _short = _custom?.ShortName ?? "";
+        _desc = _custom?.Description ?? "";
+        _shop = _custom?.Shop.Clone();
+        _changed = false;
+    }
+
+    private void Set(Action change)
+    {
+        change();
+        _changed = true;
+    }
+
+    private void AddGain()
+    {
+        var factor = Names.GainFactors.First(f => _draft!.Gains.All(g => g.Factor != f));
+        Set(() => _draft!.Gains.Add(new GainSpec { Factor = factor, Value = -5 }));
+    }
+
+    private void AddCure(string effect)
+    {
+        var van = _vanilla.Cures.FirstOrDefault(c => c.Effect == effect);
+        Set(() => _draft!.Cures.Add(van?.Clone() ?? new CureSpec
+        {
+            Effect = effect,
+            Cost = Item.Kind == MedKind.Medkit ? 50 : 0,
+            Duration = effect == "Pain" ? 300 : 0,
+            FadeOut = effect == "Pain" ? 5 : 0,
+            PenaltyMin = effect == "DestroyedPart" ? 25 : 0,
+            PenaltyMax = effect == "DestroyedPart" ? 45 : 0,
+        }));
+    }
+
+    private void AddBuff() => Set(() => _draft!.Buffs.Add(new BuffSpec { Type = "SkillRate", Skill = "Strength", Value = 10, Duration = 60, Delay = 1 }));
+
+    private void ScaleTiming(double factor) => Set(() =>
+    {
+        foreach (var b in _draft!.Buffs)
+        {
+            b.Duration = Math.Round(b.Duration * factor, 1);
+            b.Delay = Math.Round(b.Delay * factor, 1);
+        }
+    });
+
+    private void RestoreBuffs() => Set(() => _draft!.Buffs = _vanilla.Buffs.Select(b => b.Clone()).ToList());
+
+    private void AddGrant()
+    {
+        var first = Svc.Config.Effects.First(e => e.Enabled).Slot;
+        Set(() => _draft!.Grants.Add(new GrantSpec { Slot = first, Chance = 100 }));
+    }
+
+    private static string GainColor(string factor) => factor == "Energy" ? "#F5A524" : factor == "Hydration" ? "#5B9DFF" : "#E5484D";
+
+    private static string BuffColor(BuffSpec b) => b.Type switch
+    {
+        "SkillRate" => "#7C8CFF",
+        "HealthRate" => "#E5484D",
+        "EnergyRate" or "HydrationRate" => "#F5A524",
+        "StaminaRate" or "MaxStamina" => "#4CC38A",
+        _ => "#93A0AC",
+    };
+
+    private static string ValueLabel(BuffSpec b) => b.Type switch
+    {
+        "SkillRate" => "Levels",
+        "HealthRate" or "EnergyRate" or "HydrationRate" => "Per second",
+        "DamageModifier" => "Modifier",
+        _ => "Value",
+    };
+
+    private static string BuffSummary(BuffSpec b)
+    {
+        var when = b.Delay > 0.5 ? $"after {Fmt.Seconds(b.Delay)}, " : "";
+        var chance = b.Chance < 0.999 ? $" ({Fmt.Num(b.Chance * 100, 0)}% chance)" : "";
+        var v = (b.Value >= 0 ? "+" : "") + Fmt.Num(b.Value);
+        return b.Type switch
+        {
+            "SkillRate" => $"{when}{Names.Skill(b.Skill)} {v} for {Fmt.Seconds(b.Duration)}{chance}",
+            "HealthRate" => $"{when}{v} HP per second for {Fmt.Seconds(b.Duration)}{chance}",
+            "EnergyRate" => $"{when}{v} energy per second for {Fmt.Seconds(b.Duration)}{chance}",
+            "HydrationRate" => $"{when}{v} hydration per second for {Fmt.Seconds(b.Duration)}{chance}",
+            "StaminaRate" => $"{when}{v} stamina regen for {Fmt.Seconds(b.Duration)}{chance}",
+            _ => $"{when}{Names.Buff(b.Type)} for {Fmt.Seconds(b.Duration)}{chance}",
+        };
+    }
+
+    private async Task Apply()
+    {
+        if (_draft == null) return;
+        if (_custom != null)
+        {
+            _custom.Spec = _draft.Clone();
+            _custom.Name = string.IsNullOrWhiteSpace(_name) ? _custom.Name : _name.Trim();
+            _custom.ShortName = _short.Trim();
+            _custom.Description = _desc;
+            _custom.Shop = _shop!.Clone();
+            Item.Name = _custom.Name;
+            Item.ShortName = _custom.ShortName;
+        }
+        else if (_draft.SameAs(Svc.Scale(Item)))
+        {
+            Svc.Config.Items.Remove(Item.Id);
+        }
+        else
+        {
+            Svc.Config.Items[Item.Id] = _draft.Clone();
+        }
+
+        _changed = false;
+        await OnChanged.InvokeAsync();
+        Snackbar.Add("Applied. Save to keep it.", Severity.Normal);
+    }
+
+    private async Task ResetItem()
+    {
+        Svc.Config.Items.Remove(Item.Id);
+        _draft = Svc.Resolve(Item);
+        _changed = false;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task CloneItem()
+    {
+        var made = Svc.NewCustom(Item);
+        Svc.AddCustom(made);
+        await OnChanged.InvokeAsync();
+        var item = Svc.Find(made.Id);
+        if (item != null) await OnCloned.InvokeAsync(item);
+        Snackbar.Add($"Created {made.Name}. It is in Custom meds.", Severity.Success);
+    }
+
+    private async Task ToggleRetired()
+    {
+        if (_custom == null) return;
+        _custom.Retired = !_custom.Retired;
+        if (_custom.Retired)
+        {
+            _custom.Shop.Enabled = false;
+            if (_shop != null) _shop.Enabled = false;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task DeleteCustom()
+    {
+        if (_custom == null) return;
+        var ok = await Dialogs.ShowMessageBoxAsync(
+            "Delete this med for good?",
+            Item.Pending
+                ? "It has not been registered by the server yet, so nothing in a profile can depend on it."
+                : "If any profile still holds this item, the server will refuse to start that profile once it is gone. Retire it instead unless you are sure nobody owns one.",
+            yesText: "Delete", cancelText: "Keep it");
+        if (ok != true) return;
+
+        Svc.RemoveCustom(_custom);
+        await OnChanged.InvokeAsync();
+        await OnClose.InvokeAsync();
+    }
+}

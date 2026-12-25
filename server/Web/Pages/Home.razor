@@ -1,0 +1,432 @@
+@page "/medlab"
+@layout MainLayout
+@implements IDisposable
+@inject MedLabService Svc
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<MudContainer MaxWidth="MaxWidth.ExtraExtraLarge">
+
+    @if (Svc.LoadWarning != null)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">@Svc.LoadWarning</MudAlert>
+    }
+
+    @if (!Svc.CatalogReady)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4">
+            The server has not finished loading the item database, so no meds are listed. Check the server log for a MedLab error.
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="4">
+
+        <MudItem xs="12" md="3" lg="2">
+            <div class="ml-nav">
+                <div class="ml-panel pa-2">
+                    <div class="ml-nav-item @(_section == "overview" ? "active" : "")" style="--accent: #2EC4B6;" @onclick='() => Go("overview")'>
+                        <MudIcon Icon="@Icons.Material.Filled.Dashboard" Class="ml-nav-ico" Size="Size.Small"/>
+                        <span>Overview</span>
+                        @if (!Svc.Config.Global.IsNeutral) { <span class="ml-nav-count hot">tuned</span> }
+                    </div>
+                    <div class="ml-nav-sep"></div>
+                    @foreach (var k in Kinds.All)
+                    {
+                        var key = k.Key;
+                        var edited = Svc.ByKind(k.Kind).Count(i => Svc.IsEdited(i.Id));
+                        <div class="ml-nav-item @(_section == key ? "active" : "")" style="--accent: @k.Color;" @onclick="() => Go(key)">
+                            <MudIcon Icon="@KindIcon(k.Kind)" Class="ml-nav-ico" Size="Size.Small"/>
+                            <span>@k.Title</span>
+                            <span class="ml-nav-count @(edited > 0 ? "hot" : "")">@(edited > 0 ? $"{edited} edited" : Svc.ByKind(k.Kind).Count().ToString())</span>
+                        </div>
+                    }
+                    <div class="ml-nav-sep"></div>
+                    <div class="ml-nav-item @(_section == "custom" ? "active" : "")" style="--accent: #7C8CFF;" @onclick='() => Go("custom")'>
+                        <MudIcon Icon="@Icons.Material.Filled.Science" Class="ml-nav-ico" Size="Size.Small"/>
+                        <span>Custom meds</span>
+                        <span class="ml-nav-count @(Svc.Config.Custom.Count > 0 ? "hot" : "")">@Svc.Config.Custom.Count</span>
+                    </div>
+                    <div class="ml-nav-item @(_section == "effects" ? "active" : "")" style="--accent: #B28CFF;" @onclick='() => Go("effects")'>
+                        <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Class="ml-nav-ico" Size="Size.Small"/>
+                        <span>Custom effects</span>
+                        <span class="ml-nav-count @(Svc.Config.Effects.Any(e => e.Enabled) ? "hot" : "")">@Svc.Config.Effects.Count(e => e.Enabled)/@Slots.Count</span>
+                    </div>
+                </div>
+            </div>
+        </MudItem>
+
+        <MudItem xs="12" md="9" lg="10">
+
+            @if (_section == "overview")
+            {
+                <div class="ml-hero pa-6 mb-4">
+                    <MudText Typo="Typo.h4" Style="font-weight: 700; letter-spacing: -.6px;">Medical, your way</MudText>
+                    <MudText Typo="Typo.body1" Class="ml-dim mt-1" Style="max-width: 720px;">
+                        Change how long a stim lasts, what a bleed costs to fix, how much a kit holds. Build new meds from the old ones, and give
+                        them effects of their own. Pick a section on the left, or start with the global tweaks below.
+                    </MudText>
+                    <MudGrid Spacing="3" Class="mt-4">
+                        @foreach (var tile in Tiles())
+                        {
+                            <MudItem xs="6" sm="3">
+                                <div class="ml-panel pa-3 d-flex align-center" style="gap: 12px; background: rgba(0,0,0,.18);">
+                                    <MudIcon Icon="@tile.Icon" Style="@($"color: {tile.Color};")"/>
+                                    <div>
+                                        <div style="font-size: 1.35rem; font-weight: 700; line-height: 1;">@tile.Value</div>
+                                        <div class="ml-dim" style="font-size: .74rem;">@tile.Label</div>
+                                    </div>
+                                </div>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                </div>
+
+                <div class="ml-panel pa-5 mb-4">
+                    <div class="d-flex align-center flex-wrap" style="gap: 8px;">
+                        <MudText Typo="Typo.h6">Global tweaks</MudText>
+                        <MudSpacer/>
+                        <MudText Typo="Typo.caption" Class="ml-faint">Presets</MudText>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="() => Preset(0)">Vanilla</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success" OnClick="() => Preset(1)">Quick and generous</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" OnClick="() => Preset(2)">Hardcore</MudButton>
+                    </div>
+                    <MudText Typo="Typo.body2" Class="ml-dim mt-1 mb-3">
+                        Multipliers over the vanilla value of every med. A med you edit by hand ignores these and keeps exactly what you set.
+                    </MudText>
+
+                    <MudGrid Spacing="4">
+                        <MudItem xs="12" md="6">
+                            @MultRow("Use time", "How long every med takes to apply", Svc.Config.Global.UseTime, v => Svc.Config.Global.UseTime = v, Icons.Material.Outlined.Timer)
+                            @MultRow("Capacity", "HP in medkits, uses in everything else", Svc.Config.Global.Capacity, v => Svc.Config.Global.Capacity = v, Icons.Material.Outlined.Inventory2)
+                            @MultRow("Heal speed", "How fast medkits restore HP", Svc.Config.Global.HealRate, v => Svc.Config.Global.HealRate = v, Icons.Material.Filled.Bolt)
+                            @MultRow("Cure cost", "HP a kit spends to fix bleeds and fractures", Svc.Config.Global.CureCost, v => Svc.Config.Global.CureCost = v, Icons.Material.Filled.Bloodtype)
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            @MultRow("Stim duration", "How long stimulator buffs and side effects last", Svc.Config.Global.StimDuration, v => Svc.Config.Global.StimDuration = v, Icons.Material.Filled.Vaccines)
+                            @MultRow("Stim strength", "Skill levels, regen and stamina of stimulators", Svc.Config.Global.StimStrength, v => Svc.Config.Global.StimStrength = v, Icons.Material.Filled.FitnessCenter)
+                            @MultRow("Painkiller duration", "How long pain relief holds", Svc.Config.Global.PainkillerDuration, v => Svc.Config.Global.PainkillerDuration = v, Icons.Material.Filled.Medication)
+                        </MudItem>
+                    </MudGrid>
+                </div>
+
+                <div class="ml-panel pa-5">
+                    <MudText Typo="Typo.h6">How it works</MudText>
+                    <MudText Typo="Typo.body2" Class="ml-dim mt-1">
+                        Changes are written to <span class="ml-mono">config/medlab.json</span> and loaded when the SPT server starts, so restart it after saving. Restart the game too if you changed custom effects.
+                        Custom effects also need <b>Effects Manager Framework</b> installed in the game client. Playing with Fika, everyone needs the same mods.
+                    </MudText>
+                    <MudDivider Class="my-4"/>
+                    <MudButton Variant="Variant.Text" Color="Color.Error" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="ResetAll">Reset everything to vanilla</MudButton>
+                </div>
+            }
+            else if (CurrentKind is { } kind)
+            {
+                var info = Kinds.Info(kind);
+                var items = FilteredItems(kind).ToList();
+                <div class="ml-hero pa-5 mb-4" style="--accent: @info.Color;">
+                    <div class="d-flex align-center" style="gap: 14px;">
+                        <MudIcon Icon="@KindIcon(kind)" Style="@($"color: {info.Color}; font-size: 2.4rem; width: 1em; height: 1em;")"/>
+                        <div>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700;">@info.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="ml-dim">@info.Blurb</MudText>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex align-center flex-wrap mb-3" style="gap: 12px;">
+                    <MudTextField T="string" @bind-Value="_search" Placeholder="Search by name" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Style="max-width: 320px;"/>
+                    <MudSwitch T="bool" @bind-Value="_onlyEdited" Color="Color.Warning" Label="Edited only"/>
+                    <MudSpacer/>
+                    <span class="ml-dim" style="font-size: .8rem;">@items.Count shown</span>
+                </div>
+
+                @if (items.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined">Nothing matches.</MudAlert>
+                }
+                else
+                {
+                    <MudGrid Spacing="3">
+                        @foreach (var item in items)
+                        {
+                            var it = item;
+                            <MudItem xs="12" sm="6" lg="4" xl="3">
+                                <ItemCard Item="it" Spec="Svc.Resolve(it)" Edited="Svc.IsEdited(it.Id)" OnClick="() => OpenItem(it)"/>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                }
+            }
+            else if (_section == "custom")
+            {
+                <div class="ml-hero pa-5 mb-4" style="--accent: #7C8CFF;">
+                    <div class="d-flex align-center" style="gap: 14px;">
+                        <MudIcon Icon="@Icons.Material.Filled.Science" Style="color: #7C8CFF; font-size: 2.4rem; width: 1em; height: 1em;"/>
+                        <div style="flex: 1;">
+                            <MudText Typo="Typo.h5" Style="font-weight: 700;">Custom meds</MudText>
+                            <MudText Typo="Typo.body2" Class="ml-dim">New items built from an existing one. They keep its model and icon, with your own stats, effects and shop listing.</MudText>
+                        </div>
+                        <MudButton Variant="Variant.Filled" Color="Color.Tertiary" StartIcon="@Icons.Material.Filled.Add" OnClick="() => _creating = !_creating">New med</MudButton>
+                    </div>
+                </div>
+
+                <MudCollapse Expanded="_creating">
+                    <div class="ml-panel pa-4 mb-4">
+                        <MudText Typo="Typo.subtitle1" Class="mb-2">Start from</MudText>
+                        <MudAutocomplete T="CatalogItem" Value="_newBase" ValueChanged="v => _newBase = v" SearchFunc="SearchBase" ToStringFunc="i => i?.Name ?? string.Empty"
+                                         Label="Pick any med to copy" Variant="Variant.Outlined" Margin="Margin.Dense" CoerceText="false" ResetValueOnEmptyText="true" MaxItems="20"/>
+                        <MudTextField T="string" @bind-Value="_newName" Label="Name (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"/>
+                        <div class="d-flex mt-3" style="gap: 8px;">
+                            <MudSpacer/>
+                            <MudButton Variant="Variant.Text" OnClick="() => _creating = false">Cancel</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Tertiary" Disabled="_newBase == null" OnClick="CreateMed">Create and edit</MudButton>
+                        </div>
+                    </div>
+                </MudCollapse>
+
+                var custom = Svc.CustomItems().ToList();
+                @if (custom.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined">
+                        No custom meds yet. Press New med, or open any med and choose Make a custom copy.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudGrid Spacing="3">
+                        @foreach (var item in custom)
+                        {
+                            var it = item;
+                            var spec = Svc.Resolve(it);
+                            var retired = Svc.FindCustom(it.Id)?.Retired == true;
+                            <MudItem xs="12" sm="6" lg="4" xl="3">
+                                <ItemCard Item="it" Spec="spec" Retired="retired" OnClick="() => OpenItem(it)"/>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                }
+            }
+            else if (_section == "effects")
+            {
+                <div class="ml-hero pa-5 mb-4" style="--accent: #B28CFF;">
+                    <div class="d-flex align-center" style="gap: 14px;">
+                        <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Style="color: #B28CFF; font-size: 2.4rem; width: 1em; height: 1em;"/>
+                        <div>
+                            <MudText Typo="Typo.h5" Style="font-weight: 700;">Custom effects</MudText>
+                            <MudText Typo="Typo.body2" Class="ml-dim">
+                                Brand new effects on the in-raid health panel, with their own icon, name, regen or damage, skill levels and timing.
+                                Eight slots. Hand them out from any med's Custom effects tab. Needs Effects Manager Framework.
+                            </MudText>
+                        </div>
+                    </div>
+                </div>
+
+                <MudGrid Spacing="3">
+                    @foreach (var slot in Svc.Config.Effects)
+                    {
+                        var s = slot;
+                        <MudItem xs="12" sm="6" lg="4" xl="3">
+                            <div class="ml-card @(s.Enabled ? "" : "off")" style="--accent: #B28CFF;" @onclick="() => OpenSlot(s)">
+                                <span class="ml-badge @(s.Enabled ? "new" : "retired")">@(s.Enabled ? "ON" : "OFF")</span>
+                                <div class="d-flex align-center" style="gap: 12px;">
+                                    <img src="@IconSet.DataUri(s.Icon)" style="width: 48px; height: 44px; image-rendering: pixelated; border-radius: 3px;" alt=""/>
+                                    <div style="min-width: 0; flex: 1; padding-right: 36px;">
+                                        <div class="ml-name" style="color: @(s.Enabled ? SafeColor(s.Color) : "inherit");">@s.Name</div>
+                                        <div class="ml-dim" style="font-size: .74rem;">Slot @s.Slot · @Fmt.Seconds(s.Duration)</div>
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap mt-3" style="gap: 6px;">
+                                    @if (s.Health > 0) { <span class="ml-pill" style="--c: @(s.Kind == "loss" ? "#F76B6F" : "#4CC38A");">Health @(s.Kind == "loss" ? "-" : "+")@Fmt.Num(s.Health)/s</span> }
+                                    @if (Math.Abs(s.Energy) > 0.0001) { <span class="ml-pill" style="--c: #F5A524;">Energy @(s.Energy > 0 ? "-" : "+")@Fmt.Num(Math.Abs(s.Energy))/s</span> }
+                                    @if (Math.Abs(s.Hydration) > 0.0001) { <span class="ml-pill" style="--c: #5B9DFF;">Hydration @(s.Hydration > 0 ? "-" : "+")@Fmt.Num(Math.Abs(s.Hydration))/s</span> }
+                                    @foreach (var sk in s.Skills.Where(k => k.Value != 0).Take(3))
+                                    {
+                                        <span class="ml-pill" style="--c: #7C8CFF;">@Names.Skill(sk.Key) @(sk.Value > 0 ? "+" : "")@sk.Value</span>
+                                    }
+                                    @{ var used = Svc.CustomEffectUsers(s.Slot); }
+                                    @if (used > 0) { <span class="ml-pill" style="--c: #B28CFF;">@used med@(used == 1 ? "" : "s")</span> }
+                                </div>
+                            </div>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+        </MudItem>
+    </MudGrid>
+</MudContainer>
+
+<MudDrawer Open="_drawerOpen" OpenChanged="v => { if (!v) CloseDrawer(); }" Anchor="Anchor.End" Variant="DrawerVariant.Temporary" Width="640px" Elevation="8"
+           ClipMode="DrawerClipMode.Never" Class="ml-edit-drawer" Style="max-width: 100vw;">
+    @if (_editItem != null)
+    {
+        <ItemEditor Item="_editItem" OnClose="CloseDrawer" OnChanged="Changed" OnCloned="OpenItem"/>
+    }
+    else if (_editSlot != null)
+    {
+        <EffectEditor Slot="_editSlot" OnClose="CloseDrawer" OnChanged="Changed"/>
+    }
+</MudDrawer>
+
+@code {
+    [CascadingParameter] private MainLayout? Layout { get; set; }
+
+    private string _section = "overview";
+    private string _search = "";
+    private bool _onlyEdited;
+    private bool _creating;
+    private CatalogItem? _newBase;
+    private string _newName = "";
+
+    private bool _drawerOpen;
+    private CatalogItem? _editItem;
+    private EffectSlot? _editSlot;
+
+    private MedKind? CurrentKind => Kinds.All.FirstOrDefault(k => k.Key == _section)?.Kind;
+
+    protected override void OnInitialized()
+    {
+        if (Layout != null) Layout.Reloaded += OnReloaded;
+    }
+
+    public void Dispose()
+    {
+        if (Layout != null) Layout.Reloaded -= OnReloaded;
+    }
+
+    private void OnReloaded()
+    {
+        CloseDrawer();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void Go(string section)
+    {
+        _section = section;
+        _search = "";
+        _onlyEdited = false;
+    }
+
+    private void OpenItem(CatalogItem item)
+    {
+        _editSlot = null;
+        _editItem = null;
+        _drawerOpen = false;
+        StateHasChanged();
+        _editItem = item;
+        _drawerOpen = true;
+        if (item.IsCustom && _section != "custom") _section = "custom";
+    }
+
+    private void OpenSlot(EffectSlot slot)
+    {
+        _editItem = null;
+        _editSlot = slot;
+        _drawerOpen = true;
+    }
+
+    private void CloseDrawer()
+    {
+        _drawerOpen = false;
+        _editItem = null;
+        _editSlot = null;
+    }
+
+    private void Changed()
+    {
+        Layout?.MarkDirty();
+        StateHasChanged();
+    }
+
+    private IEnumerable<CatalogItem> FilteredItems(MedKind kind)
+    {
+        var items = Svc.ByKind(kind);
+        if (!string.IsNullOrWhiteSpace(_search))
+            items = items.Where(i => i.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                                     || i.ShortName.Contains(_search, StringComparison.OrdinalIgnoreCase));
+        if (_onlyEdited)
+            items = items.Where(i => Svc.IsEdited(i.Id));
+        return items;
+    }
+
+    private Task<IEnumerable<CatalogItem>> SearchBase(string text, CancellationToken token)
+    {
+        var all = Svc.All.Where(i => !i.Pending).OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase);
+        IEnumerable<CatalogItem> hits = string.IsNullOrWhiteSpace(text)
+            ? all.Take(20)
+            : all.Where(i => i.Name.Contains(text, StringComparison.OrdinalIgnoreCase) || i.ShortName.Contains(text, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(hits);
+    }
+
+    private void CreateMed()
+    {
+        if (_newBase == null) return;
+        var made = Svc.NewCustom(_newBase);
+        if (!string.IsNullOrWhiteSpace(_newName)) made.Name = _newName.Trim();
+        Svc.AddCustom(made);
+        _creating = false;
+        _newBase = null;
+        _newName = "";
+        Layout?.MarkDirty();
+        var item = Svc.Find(made.Id);
+        if (item != null) OpenItem(item);
+    }
+
+    private void Preset(int which)
+    {
+        var g = Svc.Config.Global;
+        (g.UseTime, g.Capacity, g.HealRate, g.CureCost, g.StimDuration, g.StimStrength, g.PainkillerDuration) = which switch
+        {
+            1 => (0.5, 1.5, 1.5, 0.5, 1.5, 1.0, 1.5),
+            2 => (1.5, 0.7, 0.8, 1.5, 0.7, 0.9, 0.7),
+            _ => (1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
+        };
+        Layout?.MarkDirty();
+    }
+
+    private async Task ResetAll()
+    {
+        var ok = await Dialogs.ShowMessageBoxAsync(
+            "Reset everything?",
+            "Every edit, global tweak and custom effect goes back to vanilla. Custom meds are kept but retired, so profiles that own one stay valid.",
+            yesText: "Reset", cancelText: "Cancel");
+        if (ok != true) return;
+
+        Svc.ResetAll();
+        CloseDrawer();
+        Layout?.MarkDirty();
+    }
+
+    private RenderFragment MultRow(string label, string help, double value, Action<double> set, string icon) => __builder =>
+    {
+        <div class="mb-4">
+            <div class="d-flex align-center" style="gap: 8px;">
+                <MudIcon Icon="@icon" Size="Size.Small" Class="ml-dim"/>
+                <MudText Typo="Typo.body2" Style="font-weight: 600;">@label</MudText>
+                <MudSpacer/>
+                <span class="ml-pill" style="--c: @(Math.Abs(value - 1) < 0.001 ? "#93A0AC" : "#2EC4B6");">x@(Fmt.Num(value))</span>
+            </div>
+            <MudSlider T="double" Value="value" ValueChanged="v => { set(Math.Round(v, 2)); Layout?.MarkDirty(); }" Min="0.1" Max="3" Step="0.05" Color="Color.Primary"/>
+            <MudText Typo="Typo.caption" Class="ml-faint">@help</MudText>
+        </div>
+    };
+
+    private IEnumerable<(string Icon, string Color, string Value, string Label)> Tiles()
+    {
+        yield return (Icons.Material.Filled.MedicalServices, "#E5484D", Svc.All.Count(i => !i.IsCustom).ToString(), "meds in the game");
+        yield return (Icons.Material.Filled.Edit, "#F5A524", Svc.Config.Items.Count.ToString(), "edited by hand");
+        yield return (Icons.Material.Filled.Science, "#7C8CFF", Svc.Config.Custom.Count(c => !c.Retired).ToString(), "custom meds");
+        yield return (Icons.Material.Filled.AutoAwesome, "#B28CFF", Svc.Config.Effects.Count(e => e.Enabled).ToString(), "custom effects on");
+    }
+
+    private static string KindIcon(MedKind kind) => kind switch
+    {
+        MedKind.Medkit => Icons.Material.Filled.MedicalServices,
+        MedKind.Medical => Icons.Material.Filled.Healing,
+        MedKind.Drug => Icons.Material.Filled.Medication,
+        _ => Icons.Material.Filled.Vaccines,
+    };
+
+    private static string SafeColor(string hex) =>
+        System.Text.RegularExpressions.Regex.IsMatch(hex ?? "", "^#[0-9A-Fa-f]{6,8}$") ? hex! : "#FFFFFF";
+}
