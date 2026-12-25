@@ -10,10 +10,10 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Mod;
 using SPTarkov.Server.Core.Models.Spt.Tables;
+using SPTarkov.Server.Core.Models.Spt.Tables.Globals;
 using SPTarkov.Server.Core.Services.Locales;
 using SPTarkov.Server.Core.Services.Modding.Custom;
 using SysPath = System.IO.Path;
-using SptBuff = SPTarkov.Server.Core.Models.Spt.Tables.Buff;
 
 namespace MedLab.Services;
 
@@ -246,7 +246,7 @@ public class MedLabService(
         return null;
     }
 
-    private ItemSpec ReadSpec(TemplateItem item, string id, Dictionary<string, IEnumerable<SptBuff>> buffs)
+    private ItemSpec ReadSpec(TemplateItem item, string id, Dictionary<string, List<StimulatorBuff>> buffs)
     {
         var p = item.Properties!;
         var spec = new ItemSpec
@@ -254,7 +254,7 @@ public class MedLabService(
             UseTime = p.MedUseTime ?? 0,
             Capacity = p.MaxHpResource ?? 0,
             HealRate = p.HpResourceRate ?? 0,
-            Weight = p.Weight ?? 0,
+            Weight = p.Weight,
             Price = HandbookPrice(id),
         };
 
@@ -266,8 +266,8 @@ public class MedLabService(
                 {
                     Effect = effect.ToString(),
                     Cost = d.Cost ?? 0,
-                    Delay = d.Delay ?? 0,
-                    Duration = d.Duration ?? 0,
+                    Delay = d.Delay,
+                    Duration = d.Duration,
                     FadeOut = d.FadeOut ?? 0,
                     PenaltyMin = d.HealthPenaltyMin ?? 0,
                     PenaltyMax = d.HealthPenaltyMax ?? 0,
@@ -304,6 +304,8 @@ public class MedLabService(
                     Chance = b.Chance,
                     Absolute = b.AbsoluteValue,
                     AppliesTo = b.AppliesTo?.ToList(),
+                    ApplyToRole = b.ApplyToRole?.ToList(),
+                    ApplyToSide = b.ApplyToSide?.ToList(),
                 });
             }
         }
@@ -504,7 +506,7 @@ public class MedLabService(
         logger.Info($"[MedLab] {edited} hand-edited, {scaled} scaled by the global tweaks, {Config.Custom.Count(c => !c.Retired)} custom meds, {slots} custom effects");
     }
 
-    private void Write(TemplateItem template, CatalogItem item, ItemSpec spec, Dictionary<string, IEnumerable<SptBuff>> buffs)
+    private void Write(TemplateItem template, CatalogItem item, ItemSpec spec, Dictionary<string, List<StimulatorBuff>> buffs)
     {
         var p = template.Properties!;
         p.MedUseTime = Math.Max(0, spec.UseTime);
@@ -552,7 +554,7 @@ public class MedLabService(
             var group = p.StimulatorBuffs;
             if (string.IsNullOrEmpty(group) || _sharedGroups.Contains(group)) group = $"MedLab_{item.Id}";
             p.StimulatorBuffs = group;
-            buffs[group] = spec.Buffs.Select(b => new SptBuff
+            buffs[group] = spec.Buffs.Select(b => new StimulatorBuff
             {
                 BuffType = b.Type,
                 SkillName = b.Skill ?? "",
@@ -561,7 +563,9 @@ public class MedLabService(
                 Delay = Math.Max(0, b.Delay),
                 Chance = Math.Clamp(b.Chance, 0, 1),
                 AbsoluteValue = b.Absolute,
-                AppliesTo = b.AppliesTo!,
+                AppliesTo = b.AppliesTo ?? new List<string>(),
+                ApplyToRole = b.ApplyToRole!,
+                ApplyToSide = b.ApplyToSide!,
             }).ToList();
         }
 

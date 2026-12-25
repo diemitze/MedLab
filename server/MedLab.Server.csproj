@@ -1,31 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <Import Project="..\Spt50.Server.props" />
+
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Library</OutputType>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <RootNamespace>MedLab</RootNamespace>
     <AssemblyName>MedLab</AssemblyName>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0</AssemblyVersion>
-    <FileVersion>1.0.0</FileVersion>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0</AssemblyVersion>
+    <FileVersion>2.0.0</FileVersion>
     <Authors>20fpsguy</Authors>
-    <!-- Deploys to the test install, never the play installs. -->
-    <SptRoot Condition="'$(SptRoot)' == ''">D:\SPT 4.1 Dev\SPT_Runtime</SptRoot>
-    <DeployDir Condition="'$(DeployDir)' == ''">D:\SPT 4.1 Dev\SPT_Runtime\user\mods\MedLab</DeployDir>
     <NoWarn>$(NoWarn);CS8618;MUD0002</NoWarn>
   </PropertyGroup>
 
-  <!-- Compile against the install's own dlls so the MudBlazor and server APIs match what runs. -->
+  <!-- Compile against the install's own MudBlazor so the page matches what runs. -->
   <ItemGroup>
-    <Reference Include="SPTarkov.Common" HintPath="$(SptRoot)\SPTarkov.Common.dll" Private="false" />
-    <Reference Include="SPTarkov.DI" HintPath="$(SptRoot)\SPTarkov.DI.dll" Private="false" />
-    <Reference Include="SPTarkov.Server.Core" HintPath="$(SptRoot)\SPTarkov.Server.Core.dll" Private="false" />
-    <Reference Include="SPTarkov.Server.Web" HintPath="$(SptRoot)\SPTarkov.Server.Web.dll" Private="false" />
-    <Reference Include="SemanticVersioning" HintPath="$(SptRoot)\SemanticVersioning.dll" Private="false" />
-    <Reference Include="Spectre.Console" HintPath="$(SptRoot)\Spectre.Console.dll" Private="false" />
-    <Reference Include="MudBlazor" HintPath="$(SptRoot)\MudBlazor.dll" Private="false" />
+    <Reference Include="MudBlazor" HintPath="$(Spt50Runtime)\MudBlazor.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -39,8 +28,4 @@
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
   </PropertyGroup>
 
-  <Target Name="Deploy" AfterTargets="Build" Condition="'$(NoDeploy)' != 'true'">
-    <MakeDir Directories="$(DeployDir)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DeployDir)" ContinueOnError="WarnAndContinue" />
-  </Target>
 </Project>

@@ -145,11 +145,15 @@ public sealed class BuffSpec
     public double Chance { get; set; } = 1;
     public bool Absolute { get; set; } = true;
     public List<string>? AppliesTo { get; set; }
+    public List<string>? ApplyToRole { get; set; }
+    public List<string>? ApplyToSide { get; set; }
 
     public BuffSpec Clone()
     {
         var c = (BuffSpec)MemberwiseClone();
         c.AppliesTo = AppliesTo == null ? null : new List<string>(AppliesTo);
+        c.ApplyToRole = ApplyToRole == null ? null : new List<string>(ApplyToRole);
+        c.ApplyToSide = ApplyToSide == null ? null : new List<string>(ApplyToSide);
         return c;
     }
 

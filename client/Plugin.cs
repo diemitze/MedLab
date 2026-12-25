@@ -1,24 +1,27 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BepInEx;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using EFT;
 using EFT.HealthSystem;
 using EFTEffectManager;
 using HarmonyLib;
-using Newtonsoft.Json;
-using SPT.Common.Http;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes;
+using SPTushonka.Common.Http;
 using UnityEngine;
 
 namespace MedLab
 {
-    [BepInPlugin("com.20fpsguy.medlab", "MedLab", "1.0.0")]
+    [BepInPlugin("com.20fpsguy.medlab", "MedLab", "2.0.0")]
     [BepInDependency("com.eft.effectmanager")]
-    public class Plugin : BaseUnityPlugin
+    public class Plugin : BasePlugin
     {
-        internal static ManualLogSource Log;
+        internal static ManualLogSource Logger;
 
         private static readonly Type[] Markers =
         {
@@ -32,21 +35,35 @@ namespace MedLab
         private static readonly bool[] Enabled = new bool[8];
         private static string _lastError;
 
-        private void Awake()
+        private static readonly JsonSerializerOptions Json = new JsonSerializerOptions
         {
-            Log = Logger;
+            IncludeFields = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+        };
+
+        public override void Load()
+        {
+            Logger = Log;
             try
             {
                 RegisterSlots();
                 new Harmony("com.20fpsguy.medlab").PatchAll(typeof(Plugin).Assembly);
+                EffectsManager.LocalEffectStarted += OnEffectStarted;
             }
             catch (Exception ex)
             {
-                Log.LogError("[MedLab] setup failed: " + ex);
+                Logger.LogError("[MedLab] setup failed: " + ex);
                 return;
             }
 
-            StartCoroutine(KeepTryingToLoad());
+            if (TryLoad())
+            {
+                Logger.LogInfo("[MedLab] config loaded");
+                return;
+            }
+
+            ClassInjector.RegisterTypeInIl2Cpp<ConfigLoader>();
+            AddComponent<ConfigLoader>();
         }
 
         // Type codes follow registration order, so all eight slots are registered up front
@@ -73,24 +90,34 @@ namespace MedLab
             });
         }
 
-        private IEnumerator KeepTryingToLoad()
+        // Effects Manager 2.0.0 checks InvalidatedBy against managed types, which never match on IL2CPP.
+        private static void OnEffectStarted(Player player, IHealthEffect effect)
         {
-            for (var attempt = 0; attempt < 30; attempt++)
+            try
             {
-                if (Load())
+                var native = IL2CPP.il2cpp_object_get_class(((Il2CppObjectBase)(object)effect).Pointer);
+                foreach (var slot in Slots)
                 {
-                    Log.LogInfo("[MedLab] config loaded");
-                    yield break;
+                    foreach (var type in slot.Options.InvalidatedBy)
+                    {
+                        var wanted = IL2CPP.il2cpp_class_from_system_type(Il2CppType.From(type).Pointer);
+                        if (!IL2CPP.il2cpp_class_is_assignable_from(wanted, native)) continue;
+                        slot.Remove(player.HealthController, effect.BodyPart);
+                        break;
+                    }
                 }
-
-                yield return new WaitForSeconds(10f);
             }
-
-            Log.LogWarning("[MedLab] gave up reading the server config, custom effects are off"
-                           + (_lastError == null ? "" : " (last error: " + _lastError + ")"));
+            catch (Exception ex)
+            {
+                Logger.LogWarning("[MedLab] could not end an effect early: " + ex.Message);
+            }
         }
 
-        private static bool Load()
+        internal static void GiveUp() =>
+            Logger.LogWarning("[MedLab] gave up reading the server config, custom effects are off"
+                              + (_lastError == null ? "" : " (last error: " + _lastError + ")"));
+
+        internal static bool TryLoad()
         {
             try
             {
@@ -101,7 +128,7 @@ namespace MedLab
                     return false;
                 }
 
-                var payload = JsonConvert.DeserializeObject<PayloadDto>(json);
+                var payload = JsonSerializer.Deserialize<PayloadDto>(json, Json);
                 if (payload?.Slots == null) return false;
 
                 foreach (var s in payload.Slots) Apply(s);
@@ -110,7 +137,7 @@ namespace MedLab
             }
             catch (Exception ex)
             {
-                if (_lastError == null) Log.LogWarning("[MedLab] config read failed, retrying: " + ex.Message);
+                if (_lastError == null) Logger.LogWarning("[MedLab] config read failed, retrying: " + ex.Message);
                 _lastError = ex.Message;
                 return false;
             }
@@ -200,18 +227,21 @@ namespace MedLab
                 {
                     if (stream == null) return null;
                     var bytes = new byte[stream.Length];
-                    stream.Read(bytes, 0, bytes.Length);
+                    stream.ReadExactly(bytes);
 
                     var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
                     if (!ImageConversion.LoadImage(tex, bytes)) return null;
                     var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+                    // Nothing in the game references these yet, so an unused-asset sweep would drop them.
+                    tex.hideFlags = HideFlags.HideAndDontSave;
+                    sprite.hideFlags = HideFlags.HideAndDontSave;
                     Sprites[name] = sprite;
                     return sprite;
                 }
             }
             catch (Exception ex)
             {
-                Log.LogWarning("[MedLab] icon " + name + " failed: " + ex.Message);
+                Logger.LogWarning("[MedLab] icon " + name + " failed: " + ex.Message);
                 return null;
             }
         }
@@ -232,36 +262,61 @@ namespace MedLab
 
         private sealed class PayloadDto
         {
-            [JsonProperty("slots")] public List<SlotDto> Slots;
-            [JsonProperty("grants")] public Dictionary<string, List<GrantDto>> Grants;
+            [JsonPropertyName("slots")] public List<SlotDto> Slots;
+            [JsonPropertyName("grants")] public Dictionary<string, List<GrantDto>> Grants;
         }
 
         private sealed class GrantDto
         {
-            [JsonProperty("slot")] public int Slot;
-            [JsonProperty("chance")] public double Chance;
+            [JsonPropertyName("slot")] public int Slot;
+            [JsonPropertyName("chance")] public double Chance;
         }
 
         private sealed class SlotDto
         {
-            [JsonProperty("slot")] public int Slot;
-            [JsonProperty("enabled")] public bool Enabled;
-            [JsonProperty("name")] public string Name;
-            [JsonProperty("description")] public string Description;
-            [JsonProperty("color")] public string Color;
-            [JsonProperty("icon")] public string Icon;
-            [JsonProperty("severity")] public string Severity;
-            [JsonProperty("loop")] public bool Loop;
-            [JsonProperty("kind")] public string Kind;
-            [JsonProperty("health")] public double Health;
-            [JsonProperty("energy")] public double Energy;
-            [JsonProperty("hydration")] public double Hydration;
-            [JsonProperty("duration")] public double Duration;
-            [JsonProperty("delay")] public double Delay;
-            [JsonProperty("residue")] public double Residue;
-            [JsonProperty("strength")] public double Strength;
-            [JsonProperty("skills")] public Dictionary<string, int> Skills;
-            [JsonProperty("invalidatedBy")] public List<string> InvalidatedBy;
+            [JsonPropertyName("slot")] public int Slot;
+            [JsonPropertyName("enabled")] public bool Enabled;
+            [JsonPropertyName("name")] public string Name;
+            [JsonPropertyName("description")] public string Description;
+            [JsonPropertyName("color")] public string Color;
+            [JsonPropertyName("icon")] public string Icon;
+            [JsonPropertyName("severity")] public string Severity;
+            [JsonPropertyName("loop")] public bool Loop;
+            [JsonPropertyName("kind")] public string Kind;
+            [JsonPropertyName("health")] public double Health;
+            [JsonPropertyName("energy")] public double Energy;
+            [JsonPropertyName("hydration")] public double Hydration;
+            [JsonPropertyName("duration")] public double Duration;
+            [JsonPropertyName("delay")] public double Delay;
+            [JsonPropertyName("residue")] public double Residue;
+            [JsonPropertyName("strength")] public double Strength;
+            [JsonPropertyName("skills")] public Dictionary<string, int> Skills;
+            [JsonPropertyName("invalidatedBy")] public List<string> InvalidatedBy;
+        }
+    }
+
+    public sealed class ConfigLoader : MonoBehaviour
+    {
+        private int _attempts;
+        private float _next;
+
+        public ConfigLoader(IntPtr ptr) : base(ptr) { }
+
+        private void Update()
+        {
+            if (Time.realtimeSinceStartup < _next) return;
+            _next = Time.realtimeSinceStartup + 10f;
+
+            if (Plugin.TryLoad())
+            {
+                Plugin.Logger.LogInfo("[MedLab] config loaded");
+                enabled = false;
+            }
+            else if (++_attempts >= 30)
+            {
+                Plugin.GiveUp();
+                enabled = false;
+            }
         }
     }
 
@@ -273,11 +328,11 @@ namespace MedLab
             try
             {
                 if (__instance._interrupted || __instance.MedItem == null) return;
-                Plugin.OnMedUsed(__instance.HealthController as ActiveHealthController, __instance.MedItem.TemplateId);
+                Plugin.OnMedUsed(__instance.HealthController, __instance.MedItem.StringTemplateId);
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogWarning("[MedLab] grant failed: " + ex.Message);
+                Plugin.Logger.LogWarning("[MedLab] grant failed: " + ex.Message);
             }
         }
     }

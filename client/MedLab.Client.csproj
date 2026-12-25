@@ -1,40 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="..\Spt50.Client.props" />
+
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>MedLab.Client</AssemblyName>
     <RootNamespace>MedLab</RootNamespace>
-    <Nullable>disable</Nullable>
     <Authors>20fpsguy</Authors>
-    <Version>1.0.0</Version>
-    <LangVersion>latest</LangVersion>
+    <Version>2.0.0</Version>
     <Deterministic>true</Deterministic>
     <NoWarn>$(NoWarn);CS0649</NoWarn>
     <DebugType>none</DebugType>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <SptDir>D:\SPT 4.1 Dev</SptDir>
+    <EffectManagerDll>$(Spt50Dir)\BepInEx\plugins\EFTEffectManager.dll</EffectManagerDll>
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="0Harmony"><HintPath>$(SptDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="BepInEx"><HintPath>$(SptDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="spt-common"><HintPath>$(SptDir)\BepInEx\plugins\spt\spt-common.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Assembly-CSharp"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Sirenix.Serialization"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Sirenix.Serialization.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.UI"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Unity.TextMeshPro"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Comfort"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Comfort.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Newtonsoft.Json"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.CoreModule"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(SptDir)\EscapeFromTarkov_Data\Managed\UnityEngine.ImageConversionModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="EFTEffectManager"><HintPath>$(SptDir)\BepInEx\plugins\EFTEffectManager.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(Spt50Dir)\BepInEx\plugins\sptushonka\SPTushonka.Common.dll" Private="false" />
+    <Reference Include="EFTEffectManager" HintPath="$(EffectManagerDll)" Private="false" />
     <EmbeddedResource Include="..\assets\icons\*.png" LogicalName="MedLab.icons.%(Filename)%(Extension)" />
   </ItemGroup>
-
-  <Target Name="Deploy" AfterTargets="Build" Condition="'$(NoDeploy)' != 'true' And Exists('$(SptDir)\BepInEx\plugins')">
-    <MakeDir Directories="$(SptDir)\BepInEx\plugins\MedLab" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SptDir)\BepInEx\plugins\MedLab" />
-  </Target>
 
 </Project>
