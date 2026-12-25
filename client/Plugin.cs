@@ -17,7 +17,7 @@ using UnityEngine;
 
 namespace MedLab
 {
-    [BepInPlugin("com.20fpsguy.medlab", "MedLab", "2.0.0")]
+    [BepInPlugin("com.20fpsguy.medlab", "MedLab", "1.0.0")]
     [BepInDependency("com.eft.effectmanager")]
     public class Plugin : BasePlugin
     {
