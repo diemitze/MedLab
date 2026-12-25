@@ -39,6 +39,7 @@ namespace MedLab
             {
                 RegisterSlots();
                 new Harmony("com.20fpsguy.medlab").PatchAll(typeof(Plugin).Assembly);
+                EffectsManager.LocalEffectStarted += OnEffectStarted;
             }
             catch (Exception ex)
             {
@@ -71,6 +72,17 @@ namespace MedLab
                 PersistAcrossRaids = false,
                 NetworkEffectType = typeof(TNet),
             });
+        }
+
+        // Effects Manager only looks on the new effect's limb, but ours sit on the head.
+        private static void OnEffectStarted(Player player, IHealthEffect effect)
+        {
+            var type = effect.GetType();
+            foreach (var slot in Slots)
+            {
+                if (slot.Options.InvalidatedBy.Exists(t => t.IsAssignableFrom(type)))
+                    slot.Remove(player.HealthController, EBodyPart.Head);
+            }
         }
 
         private IEnumerator KeepTryingToLoad()
