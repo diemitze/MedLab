@@ -102,7 +102,8 @@ namespace MedLab
                     {
                         var wanted = IL2CPP.il2cpp_class_from_system_type(Il2CppType.From(type).Pointer);
                         if (!IL2CPP.il2cpp_class_is_assignable_from(wanted, native)) continue;
-                        slot.Remove(player.HealthController, effect.BodyPart);
+                        // Ours sit on the head, whichever limb the new effect is on.
+                        slot.Remove(player.HealthController, EBodyPart.Head);
                         break;
                     }
                 }
